@@ -360,6 +360,7 @@ const DEFAULT_STAGES = [
   ]},
   { key:'dis', name:'Discharge', tasks:[
     {id:'update',label:'Client update call; pick-up time set',due:0},
+    {id:'sqnotes',label:'Callback notes entered in Square',due:0,since:'2026-12-01'},
     {id:'gohome',label:'Take-home medications ready',due:0},
     {id:'pickup',label:'Picked up',due:0,requires:'gohome'},
     {id:'rxq',label:'Written prescription needed?',due:0,ask:true,since:'2026-09-30'},
@@ -390,7 +391,7 @@ const DEFAULT_STAGES = [
 const PROCS=['Same-day dental','Extractions only (follow-up)','Recheck exam (no anesthesia)'];
 // Tasks a procedure doesn't have. A recheck exam has no anesthesia, dental work or surgery report, so those
 // tasks (and the drug sheet, controlled substances and records report that hang off them) don't apply.
-const PROC_SKIP={'Recheck exam (no anesthesia)':new Set(['anes','radreview','blocks','ext','biopsyq','update','pickup','surgreport','controlled'])};
+const PROC_SKIP={'Recheck exam (no anesthesia)':new Set(['anes','radreview','blocks','ext','biopsyq','update','sqnotes','pickup','surgreport','controlled'])};
 
 // ---------- storage ----------
 function lsGet(k){try{return localStorage.getItem(k);}catch(_){return null;}}
@@ -504,19 +505,20 @@ function shortProc(p){return (p||'').replace(/ \(\$.*\)/,'');}
 function taskState(c,id){return (c.tasks&&c.tasks[id])||{};}
 function isClosed(t){return !!(t.done||t.na);}
 // Questions and sections added after a checklist was saved get merged into it once (v = checklist version).
-const CHECKLIST_V=5;
+const CHECKLIST_V=6;
 const BUILTINS=[
   {v:2,task:'biopsyq',stage:'proc'},{v:2,section:'histo',before:'rev'},
   {v:3,task:'labq',stage:'proc'},{v:3,section:'lab',before:'rev'},
   {v:3,task:'rxq',stage:'dis'},{v:3,task:'rxprint',stage:'dis'},{v:3,task:'rxfile',stage:'dis'},
   {v:5,task:'gabaq',stage:'rev'},{v:5,task:'gabacharge',stage:'rev'},
+  {v:6,task:'sqnotes',stage:'dis',after:'update'},
 ];
 function withBuiltins(st,fromV){
   const out=clone(st), ids=new Set(out.flatMap(x=>x.tasks.map(t=>t.id)));
   const def=id=>DEFAULT_STAGES.flatMap(x=>x.tasks).find(t=>t.id===id);
   for(const b of BUILTINS){
     if(b.v<=fromV) continue;
-    if(b.task){ if(!ids.has(b.task)){const tgt=out.find(x=>x.key===b.stage)||out[0]; if(tgt) tgt.tasks.push(clone(def(b.task)));} continue; }
+    if(b.task){ if(!ids.has(b.task)){const tgt=out.find(x=>x.key===b.stage)||out[0]; if(tgt){const i=b.after?tgt.tasks.findIndex(t=>t.id===b.after):-1; tgt.tasks.splice(i<0?tgt.tasks.length:i+1,0,clone(def(b.task)));}} continue; }
     const sec=DEFAULT_STAGES.find(x=>x.key===b.section); if(sec.tasks.some(t=>ids.has(t.id))||out.some(x=>x.key===b.section)) continue;
     const at=out.findIndex(x=>x.key===(b.before||b.after)); const h=clone(sec);
     if(at<0) out.push(h); else out.splice(b.before?at:at+1,0,h);
@@ -655,7 +657,7 @@ function renderList(){
     const pill=pillFor(a);
     html+=`<button type="button" class="case" data-id="${esc(c.id)}" aria-current="${view==='case'&&selected===c.id}">
       <span class="nm">${esc(c.patient)} ${c.sample?'<span class="pill ex">Example</span>':''}</span>
-      <span class="meta">${c.time?fmtTime(c.time)+' · ':''}${esc(c.species||'')}${c.client?' · '+esc(c.client):''} · ${esc(shortProc(c.procedure))}${c.weight?' · '+esc(c.weight)+' '+wtUnit(c):''}${ageText(c)?' · '+ageText(c):''}${c.tech?' · Tech: '+esc(c.tech):''}</span>
+      <span class="meta">${c.time?fmtTime(c.time)+' · ':''}${esc(c.species||'')}${c.client?' · '+esc(c.client):''} · ${esc(shortProc(c.procedure))}${c.weight?' · '+esc(c.weight)+' '+wtUnit(c):''}${ageText(c)?' · '+ageText(c):''}${c.tech?' · Tech: '+esc(c.tech):''}${c.pickup&&c.date>=todayStr()?' · P/U '+esc(fmtTime(c.pickup)):''}</span>
       <span class="right">${pill}<span class="bars">${bars}</span></span>${(p=>p.length?`<span class="due">${p.map(x=>`<span class="${x.late?'late':''}">${esc(x.text)}${x.note?'':' · '+(x.late?'overdue since '+fmtDate(x.due):x.today?'due today':'due '+fmtDate(x.due))}</span>`).join('')}</span>`:'')(cardNotes(c))}</button>`;
   });
   $('list').innerHTML=html;
@@ -686,7 +688,7 @@ function renderDetail(){
       if((t.id==='record'||t.id==='surgreport')&&!t.extra) book=recordsRow(c,t.id);
       if(t.id==='anes'&&!t.extra) book=drugRow(c)+prevRow(c);
       if(t.id==='controlled'&&!t.extra) book=controlledRow(c);
-      if(t.id==='update'&&!t.extra) book=`<div class="tlinkrow">${readerLink('condenser','Square Note Condenser ↗')}</div>`;
+      if(t.id==='update'&&!t.extra) book=`<div class="bookrow"><label for="e-pickup" class="when">Pick-up time</label><input type="time" id="e-pickup" data-edit="pickup" value="${esc(c.pickup||'')}" aria-label="Pick-up time"></div><div class="tlinkrow">${readerLink('condenser','Square Note Condenser ↗')}</div>`;
       if(t.id==='rxprint'&&!t.extra){
         const list=(c.rx||[]).map(r=>`<span class="when">℞ ${esc(r.drug||'Untitled prescription')} · ${fmtDate(r.date)} · <button type="button" class="linkbtn" data-rxopen="${esc(r.id)}">Open</button></span>`).join('');
         book=`<div class="bookrow" style="flex-direction:column;align-items:flex-start">${list}<button type="button" class="btn small" data-rxnew="1">${(c.rx||[]).length?'+ Another prescription':'Write prescription'}</button></div>`;

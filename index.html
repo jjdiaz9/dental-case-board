@@ -361,6 +361,7 @@ const DEFAULT_STAGES = [
   { key:'dis', name:'Discharge', tasks:[
     {id:'update',label:'Client update call; pick-up time set',due:0},
     {id:'sqnotes',label:'Callback notes entered in Square',due:0,since:'2026-12-01'},
+    {id:'dentalbook',label:'Dental procedure appointment booked',due:0,proc:'Rabies vaccine only (dental later)'},
     {id:'gohome',label:'Take-home medications ready',due:0},
     {id:'pickup',label:'Picked up',due:0,requires:'gohome'},
     {id:'rxq',label:'Written prescription needed?',due:0,ask:true,since:'2026-09-30'},
@@ -388,10 +389,12 @@ const DEFAULT_STAGES = [
     {id:'gabacharge',label:'Gabapentin prescription charged on the invoice',due:1,if:'gabaq',since:'2026-11-02'},
   ]},
 ];
-const PROCS=['Same-day dental','Extractions only (follow-up)','Recheck exam (no anesthesia)'];
+const PROCS=['Same-day dental','Extractions only (follow-up)','Recheck exam (no anesthesia)','Rabies vaccine only (dental later)'];
 // Tasks a procedure doesn't have. A recheck exam has no anesthesia, dental work or surgery report, so those
 // tasks (and the drug sheet, controlled substances and records report that hang off them) don't apply.
-const PROC_SKIP={'Recheck exam (no anesthesia)':new Set(['anes','radreview','blocks','ext','biopsyq','update','sqnotes','pickup','surgreport','controlled'])};
+// A rabies-only visit (the dental comes later) keeps the exam, lab work, rabies entry and records, and books the dental.
+const PROC_SKIP={'Recheck exam (no anesthesia)':new Set(['anes','radreview','blocks','ext','biopsyq','update','sqnotes','pickup','surgreport','controlled']),
+  'Rabies vaccine only (dental later)':new Set(['anes','radreview','blocks','ext','biopsyq','update','sqnotes','gohome','pickup','rxq','surgreport','controlled','recheck','gabaq'])};
 
 // ---------- storage ----------
 function lsGet(k){try{return localStorage.getItem(k);}catch(_){return null;}}
@@ -505,13 +508,14 @@ function shortProc(p){return (p||'').replace(/ \(\$.*\)/,'');}
 function taskState(c,id){return (c.tasks&&c.tasks[id])||{};}
 function isClosed(t){return !!(t.done||t.na);}
 // Questions and sections added after a checklist was saved get merged into it once (v = checklist version).
-const CHECKLIST_V=6;
+const CHECKLIST_V=7;
 const BUILTINS=[
   {v:2,task:'biopsyq',stage:'proc'},{v:2,section:'histo',before:'rev'},
   {v:3,task:'labq',stage:'proc'},{v:3,section:'lab',before:'rev'},
   {v:3,task:'rxq',stage:'dis'},{v:3,task:'rxprint',stage:'dis'},{v:3,task:'rxfile',stage:'dis'},
   {v:5,task:'gabaq',stage:'rev'},{v:5,task:'gabacharge',stage:'rev'},
   {v:6,task:'sqnotes',stage:'dis',after:'update'},
+  {v:7,task:'dentalbook',stage:'dis',after:'sqnotes'},
 ];
 function withBuiltins(st,fromV){
   const out=clone(st), ids=new Set(out.flatMap(x=>x.tasks.map(t=>t.id)));
@@ -537,7 +541,7 @@ function withBuiltins(st,fromV){
 }
 function tasksFor(c,s){
   const skip=PROC_SKIP[c.procedure];
-  const base=s.tasks.filter(t=>(!t.since||!c.date||c.date>=t.since)&&(!t.if||taskState(c,t.if).answer==='yes')&&!(skip&&skip.has(t.id)));
+  const base=s.tasks.filter(t=>(!t.since||!c.date||c.date>=t.since)&&(!t.if||taskState(c,t.if).answer==='yes')&&!(skip&&skip.has(t.id))&&(!t.proc||t.proc===c.procedure));   // proc: a task only that procedure has
   const extra=((c.extra||{})[s.key]||[]).map(t=>({...t,extra:true}));
   return base.concat(extra);
 }
@@ -693,6 +697,11 @@ function renderDetail(){
         const list=(c.rx||[]).map(r=>`<span class="when">℞ ${esc(r.drug||'Untitled prescription')} · ${fmtDate(r.date)} · <button type="button" class="linkbtn" data-rxopen="${esc(r.id)}">Open</button></span>`).join('');
         book=`<div class="bookrow" style="flex-direction:column;align-items:flex-start">${list}<button type="button" class="btn small" data-rxnew="1">${(c.rx||[]).length?'+ Another prescription':'Write prescription'}</button></div>`;
       }
+      if(t.id==='dentalbook'&&!t.extra){
+        const fu=c.followUp&&data.cases[c.followUp];
+        if(fu) book=`<div class="bookrow"><span class="when">Dental booked for ${fmtDate(fu.date)} · <button type="button" class="linkbtn" data-open="${esc(c.followUp)}">Open dental case</button></span></div>`;
+        else if(!isClosed(ts)&&!c.postponed) book=`<div class="bookrow"><input type="date" id="bk-date" min="${todayStr()}" aria-label="Dental procedure date"><button type="button" class="btn small" data-book="dental">Book dental</button></div>`;
+      }
       if(t.id==='recheck'&&!t.extra){
         const fu=c.followUp&&data.cases[c.followUp];
         if(fu) book=`<div class="bookrow"><span class="when">Extractions booked for ${fmtDate(fu.date)} · <button type="button" class="linkbtn" data-open="${esc(c.followUp)}">Open follow-up</button></span></div>`;
@@ -708,7 +717,7 @@ function renderDetail(){
   const species=['Canine','Feline','Other']; if(c.species && !species.includes(c.species)) species.push(c.species);
   $('detail').innerHTML=`<div class="detail">
     <button type="button" class="btn small back" id="backBtn">← All cases</button>
-    <div class="dhead"><div><h2>${esc(c.patient)}</h2><div class="who">${esc(c.species||'')}${c.client?' · '+esc(c.client)+' family':''}</div>${c.followUpOf&&data.cases[c.followUpOf]?`<div class="who">Follow-up to ${fmtDate(data.cases[c.followUpOf].date)} dental · <button type="button" class="linkbtn" data-open="${esc(c.followUpOf)}">Open original case</button></div>`:''}</div>
+    <div class="dhead"><div><h2>${esc(c.patient)}</h2><div class="who">${esc(c.species||'')}${c.client?' · '+esc(c.client)+' family':''}</div>${c.followUpOf&&data.cases[c.followUpOf]?`<div class="who">Follow-up to ${fmtDate(data.cases[c.followUpOf].date)} ${data.cases[c.followUpOf].procedure===PROCS[3]?'rabies visit':'dental'} · <button type="button" class="linkbtn" data-open="${esc(c.followUpOf)}">Open original case</button></div>`:''}</div>
       <div style="text-align:right">${pillFor(a,true)}<div class="stamp" style="margin-top:6px">${fmtDate(c.date)}${c.time?' · '+fmtTime(c.time):''}</div></div></div>
     ${c.postponed?`<div class="postponed">Postponed · not fit for anesthesia · ${fmtStamp(c.postponed.at)}. Check off anything that was done; the rest isn’t needed${a.owed?`, except results of samples already sent out: the case stays open until those results are checked`:''}. <button type="button" class="linkbtn" id="unpostBtn">Undo</button></div>`:''}
     <div class="info">
@@ -1927,7 +1936,7 @@ function saveChecklist(){
   data.checklist=draft.map(s=>({key:s.key,name:(s.name||'').trim()||'Untitled',tasks:s.tasks.filter(t=>(t.label||'').trim()).map(t=>{
     const o={id:t.id,label:t.label.trim(),due:Math.max(0,Math.round(+t.due||0))};
     if(t.requires) o.requires=t.requires;
-    if(t.ask) o.ask=true; if(t.if) o.if=t.if;
+    if(t.ask) o.ask=true; if(t.if) o.if=t.if; if(t.proc) o.proc=t.proc; if(t.requires) o.requires=t.requires;
     const l=webLink(t.link), lc=webLink(t.linkCat); if(l) o.link=l; if(lc) o.linkCat=lc; if(t.desktop&&(l||lc)) o.desktop=true;
     if(t.since) o.since=t.since; else if(!oldIds.has(t.id)) o.since=today;
     return o;})}));
@@ -2218,7 +2227,7 @@ $('detail').addEventListener('click',e=>{
     return;
   }
   if(t.dataset.open){selected=t.dataset.open;view='case';confirmDel=false;render();window.scrollTo(0,0);return;}
-  if(t.dataset.book){bookFollowUp();return;}
+  if(t.dataset.book){bookFollowUp(t.dataset.book);return;}
   if(t.dataset.ask){const cur=taskState(data.cases[selected],t.dataset.ask);const v=t.dataset.val;write(selected,{tasks:{[t.dataset.ask]:cur.answer===v?{done:false,answer:null,at:null}:{done:true,na:false,answer:v,at:new Date().toISOString()}}});return;}
   if(t.dataset.na){const cur=taskState(data.cases[selected],t.dataset.na);write(selected,{tasks:{[t.dataset.na]:{na:!cur.na,done:false,at:null}}});return;}
   if(t.dataset.addextra){addExtra(t.dataset.addextra);return;}
@@ -2232,14 +2241,17 @@ $('detail').addEventListener('click',e=>{
 function listCases(){return allCases();}
 // Patient returning for extractions: copy their details into a new case on the appointment date,
 // and close the reminder task on this one.
-function bookFollowUp(){
+// A rabies-only visit books its dental the same way ("dental": a same-day dental case, closing "Dental procedure booked").
+function bookFollowUp(kind){
   const c=data.cases[selected], date=$('bk-date')&&$('bk-date').value; if(!c) return;
   if(!date){$('bk-date').focus();return;}
-  const id=newId('c'), now=new Date().toISOString();
-  data.cases[id]={patient:c.patient,species:c.species,client:c.client,date,procedure:PROCS[1],notes:`Returning for extractions after ${fmtDate(c.date)} dental.`,tasks:{},followUpOf:selected,createdAt:now};
-  c.followUp=id; deepMerge(c,{tasks:{recheck:{done:true,na:false,at:now}}});
+  const id=newId('c'), now=new Date().toISOString(), dental=kind==='dental';
+  data.cases[id]={patient:c.patient,species:c.species,client:c.client,date,procedure:dental?PROCS[0]:PROCS[1],
+    notes:dental?`Dental procedure after the ${fmtDate(c.date)} rabies vaccine visit.`:`Returning for extractions after ${fmtDate(c.date)} dental.`,tasks:{},followUpOf:selected,createdAt:now,
+    ...(c.weight?{weight:c.weight,weightUnit:c.weightUnit}:{}),...(c.ageY?{ageY:c.ageY}:{}),...(c.phone?{phone:c.phone}:{})};
+  c.followUp=id; deepMerge(c,{tasks:{[dental?'dentalbook':'recheck']:{done:true,na:false,at:now}}});
   commit();
-  showBanner(`Extractions booked for ${fmtDate(date)}. ${c.patient} will be back in the worklist that day.`,'ok');
+  showBanner(`${dental?'Dental procedure':'Extractions'} booked for ${fmtDate(date)}. ${c.patient} will be back in the worklist that day.`,'ok');
 }
 function createCase(c){data.cases[newId('c')]=c;commit();}
 // ---- Paste schedule (from Square's appointment list) ----
@@ -2346,9 +2358,9 @@ function squareAppt(ev){
   const lines=ev.desc.split('\n').map(x=>x.trim()).filter(x=>x&&!/^\*{2,}|squareup\.com|make changes to this appointment/i.test(x));
   const phoneLine=lines.find(x=>/(\+?1[\s.-]?)?\(?\d{3}\)?[\s.-]?\d{3}[\s.-]?\d{4}/.test(x));
   const phone=phoneLine?fmtPhone((phoneLine.match(/(\+?1[\s.-]?)?\(?\d{3}\)?[\s.-]?\d{3}[\s.-]?\d{4}/)||[''])[0]):'';
-  const service=lines.find(x=>/\b(dog|cat|canine|feline)\b|dental|extraction|cleaning|re-?check/i.test(x)&&x!==phoneLine)||'';
+  const service=lines.find(x=>/\b(dog|cat|canine|feline)\b|dental|extraction|cleaning|re-?check|rabies/i.test(x)&&x!==phoneLine)||'';
   const species=/\b(cat|feline)\b/i.test(service)?'Feline':/\b(dog|canine)\b/i.test(service)?'Canine':'';
-  const procedure=/re-?check/i.test(service)&&!/extraction|cleaning|same[- ]day|anesthe/i.test(service)?PROCS[2]:/extraction/i.test(service)&&!/same[- ]day|cleaning/i.test(service)?PROCS[1]:PROCS[0];
+  const procedure=/rabies/i.test(service)&&!/extraction|cleaning|same[- ]day|anesthe|dental/i.test(service)?PROCS[3]:/re-?check/i.test(service)&&!/extraction|cleaning|same[- ]day|anesthe/i.test(service)?PROCS[2]:/extraction/i.test(service)&&!/same[- ]day|cleaning/i.test(service)?PROCS[1]:PROCS[0];
   // Pet lines come after the service: "Cleo, 8 yr, Corgi", but also "Bella 5 yr, Lab", "Bella (5 yrs) - Lab",
   // "Max, 6yo", "Luna, 1 yr 6 mo". The age is found anywhere in the line and taken out of the name.
   const AGE=/(\d+(?:\.\d+)?)\s*-?\s*(y\/o|yo|yrs?|years?|y|mos?|months?|m|wks?|weeks?|w)\b\.?(?:\s*old)?/gi;

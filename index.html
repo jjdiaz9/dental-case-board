@@ -1757,6 +1757,8 @@ function recordsRow(c,tid){
     if(!r||!r.folder||ts.na) return '';
     const open=r.report&&wordHref(r.folder,r.report), acts=[];
     if(open) acts.push(`<a class="linkbtn" href="${esc(open)}">Open in Word ↗</a>`);
+    else if(r.report){ const fh=folderHref(r);   // found, but no web address saved to hand it to Word
+      acts.push(`<span>To open it in Word from here, paste the records folder address in Sync → Records folder.</span>${fh?` <a class="linkbtn" href="${esc(fh)}">Open folder ↗</a>`:''}`); }
     if(!r.report&&REC_OK&&recRoot&&recPerm==='granted'){
       if(rptBusy[id]) acts.push('<span>Creating the report…</span>');
       else if(r.needPetDir) acts.push(`<span>Create the ${esc(c.patient)} folder first (under “Medical record complete”).</span>`);

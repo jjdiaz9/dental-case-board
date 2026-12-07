@@ -692,7 +692,7 @@ function renderDetail(){
       if((t.id==='record'||t.id==='surgreport')&&!t.extra) book=recordsRow(c,t.id);
       if(t.id==='anes'&&!t.extra) book=drugRow(c)+prevRow(c);
       if(t.id==='controlled'&&!t.extra) book=controlledRow(c);
-      if(t.id==='update'&&!t.extra) book=`<div class="bookrow"><label for="e-pickup" class="when">Pick-up time</label><input type="time" id="e-pickup" data-edit="pickup" value="${esc(c.pickup||'')}" aria-label="Pick-up time"></div><div class="tlinkrow">${readerLink('condenser','Square Note Condenser ↗')}</div>`;
+      if(t.id==='update'&&!t.extra) book=`<div class="bookrow"><label for="e-pickup" class="when">Pick-up time</label><input type="text" inputmode="numeric" id="e-pickup" data-edit="pickup" value="${esc(c.pickup?fmtTime(c.pickup):'')}" placeholder="e.g. 3:30" autocomplete="off" style="width:7.5em" aria-label="Pick-up time (hour and minute)"></div><div class="tlinkrow">${readerLink('condenser','Square Note Condenser ↗')}</div>`;
       if(t.id==='rxprint'&&!t.extra){
         const list=(c.rx||[]).map(r=>`<span class="when">℞ ${esc(r.drug||'Untitled prescription')} · ${fmtDate(r.date)} · <button type="button" class="linkbtn" data-rxopen="${esc(r.id)}">Open</button></span>`).join('');
         book=`<div class="bookrow" style="flex-direction:column;align-items:flex-start">${list}<button type="button" class="btn small" data-rxnew="1">${(c.rx||[]).length?'+ Another prescription':'Write prescription'}</button></div>`;
@@ -2132,6 +2132,7 @@ $('detail').addEventListener('change',e=>{
   if(t.dataset.edit){const v=t.value.trim(); const cur=data.cases[selected]; if(!cur) return;
     if(t.dataset.edit==='patient'&&!v){t.value=cur.patient;return;} if(t.dataset.edit==='date'&&!v)return;
     let val=v;
+    if(t.dataset.edit==='pickup'){ if(v){ const p=parsePickup(v); if(!p){showBanner('Type the pick-up time as hour and minute, like 3:30 or 330.','bad');t.value=cur.pickup?fmtTime(cur.pickup):'';return;} val=p; } t.value=val?fmtTime(val):''; }
     // Weight and age are typed; accept "12,4", "12.4 kg", "8 yrs" and keep just the number.
     if(t.dataset.edit==='weight'||t.dataset.edit==='ageY'){
       const n=v.replace(',','.').match(/\d+(\.\d+)?|\.\d+/);
@@ -2257,6 +2258,14 @@ function createCase(c){data.cases[newId('c')]=c;commit();}
 // ---- Paste schedule (from Square's appointment list) ----
 let pasteRows=[];
 function to24(h,m,ap){h=+h%12;if(/p/i.test(ap))h+=12;return String(h).padStart(2,'0')+':'+m;}
+// Pick-up time typed as just hour and minute: "3:30", "330", "3", "3.30", optionally with am/pm or as 15:30.
+// Without am/pm, 1–6 is afternoon, 7–11 morning, 12 noon (clinic hours). Returns "HH:MM" (24 h) or null.
+function parsePickup(v){
+  const m=String(v||'').trim().toLowerCase().match(/^(\d{1,2})(?:[:.\s]?(\d{2}))?\s*(a|p)?\.?\s*m?\.?$/); if(!m) return null;
+  let h=+m[1]; const mi=+(m[2]||0); if(mi>59||h>23||(m[3]&&(h<1||h>12))) return null;
+  if(m[3]) h=(h%12)+(m[3]==='p'?12:0); else if(h>=1&&h<=6) h+=12; else if(h===0) return null;
+  return String(h).padStart(2,'0')+':'+String(mi).padStart(2,'0');
+}
 function fmtTime(t){if(!t)return '';const [h,m]=t.split(':').map(Number);return ((h%12)||12)+':'+String(m).padStart(2,'0')+' '+(h<12?'AM':'PM');}
 // "10:20 AM Client Name 10:40 AM Client Name" — one per line or all run together
 function parseSchedule(txt){

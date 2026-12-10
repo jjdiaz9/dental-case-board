@@ -370,7 +370,7 @@ const DEFAULT_STAGES = [
   ]},
   { key:'rec', name:'Records', tasks:[
     {id:'soap',label:'SOAP completed',due:0},
-    {id:'surgreport',label:'Dental surgery report written (if needed)',due:0},
+    {id:'surgreport',label:'Dental surgery report written (if needed)',due:0,requires:'ext'},
   ]},
   { key:'histo', name:'Histopathology', tasks:[
     {id:'historeq',label:'Histopathology requisition submitted',due:0,if:'biopsyq',since:'2026-09-25'},
@@ -508,7 +508,7 @@ function shortProc(p){return (p||'').replace(/ \(\$.*\)/,'');}
 function taskState(c,id){return (c.tasks&&c.tasks[id])||{};}
 function isClosed(t){return !!(t.done||t.na);}
 // Questions and sections added after a checklist was saved get merged into it once (v = checklist version).
-const CHECKLIST_V=7;
+const CHECKLIST_V=8;
 const BUILTINS=[
   {v:2,task:'biopsyq',stage:'proc'},{v:2,section:'histo',before:'rev'},
   {v:3,task:'labq',stage:'proc'},{v:3,section:'lab',before:'rev'},
@@ -527,6 +527,8 @@ function withBuiltins(st,fromV){
     const at=out.findIndex(x=>x.key===(b.before||b.after)); const h=clone(sec);
     if(at<0) out.push(h); else out.splice(b.before?at:at+1,0,h);
   }
+  // v8: the surgery report waits for "Extractions / procedures" (ticked or N/A).
+  if(fromV<8) for(const x of out) for(const t of x.tasks) if(t.id==='surgreport'&&!t.requires&&out.some(y=>y.tasks.some(u=>u.id==='ext'))) t.requires='ext';
   // v4: the prescription tasks moved from their own section into Discharge, under the question.
   if(fromV<4){
     const dis=out.find(x=>x.key==='dis');
@@ -912,10 +914,11 @@ async function scanRecords(only){
       const c=data.cases[id]; if(!c||(!only&&!recDue(c))) continue;
       const res=await checkCase(id);
       const before=JSON.stringify({...(c.records||{}),checked:0}), after=JSON.stringify({...res,checked:0});
-      if(before!==after||!c.records){ c.records=res; changed=true;
-        if(cfg.recAutoTick){ const now=new Date().toISOString();
-          if(res.report&&hasTask(c,'surgreport')&&!isClosed(taskState(c,'surgreport'))) c.tasks={...(c.tasks||{}),surgreport:{done:true,na:false,at:now,auto:true}};
-          if(res.pdf&&hasTask(c,'record')&&!isClosed(taskState(c,'record'))) c.tasks={...(c.tasks||{}),record:{done:true,na:false,at:now,auto:true}}; } }
+      if(before!==after||!c.records){ c.records=res; changed=true; }
+      // Tick what was found, every check (the report waits until "Extractions / procedures" is done).
+      if(cfg.recAutoTick){ const now=new Date().toISOString();
+        if(res.report&&hasTask(c,'surgreport')&&!isClosed(taskState(c,'surgreport'))&&!(hasTask(c,'ext')&&!isClosed(taskState(c,'ext')))){ c.tasks={...(c.tasks||{}),surgreport:{done:true,na:false,at:now,auto:true}}; changed=true; }
+        if(res.pdf&&hasTask(c,'record')&&!isClosed(taskState(c,'record'))){ c.tasks={...(c.tasks||{}),record:{done:true,na:false,at:now,auto:true}}; changed=true; } }
     }
     recMsg='';
   }catch(e){ recMsg='Couldn’t read the records folder ('+(e&&e.message||e)+'). Try reconnecting it.'; if(e&&e.name==='NotAllowedError') recPerm='prompt'; }
@@ -1936,7 +1939,7 @@ function saveChecklist(){
   data.checklist=draft.map(s=>({key:s.key,name:(s.name||'').trim()||'Untitled',tasks:s.tasks.filter(t=>(t.label||'').trim()).map(t=>{
     const o={id:t.id,label:t.label.trim(),due:Math.max(0,Math.round(+t.due||0))};
     if(t.requires) o.requires=t.requires;
-    if(t.ask) o.ask=true; if(t.if) o.if=t.if; if(t.proc) o.proc=t.proc; if(t.requires) o.requires=t.requires;
+    if(t.ask) o.ask=true; if(t.if) o.if=t.if; if(t.proc) o.proc=t.proc;
     const l=webLink(t.link), lc=webLink(t.linkCat); if(l) o.link=l; if(lc) o.linkCat=lc; if(t.desktop&&(l||lc)) o.desktop=true;
     if(t.since) o.since=t.since; else if(!oldIds.has(t.id)) o.since=today;
     return o;})}));

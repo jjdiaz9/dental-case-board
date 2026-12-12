@@ -509,6 +509,8 @@ function taskState(c,id){return (c.tasks&&c.tasks[id])||{};}
 function isClosed(t){return !!(t.done||t.na);}
 // Questions and sections added after a checklist was saved get merged into it once (v = checklist version).
 const CHECKLIST_V=8;
+// Marking the first task N/A makes these N/A too (they only exist because of it).
+const NA_FOLLOWS={ext:['surgreport']};
 const BUILTINS=[
   {v:2,task:'biopsyq',stage:'proc'},{v:2,section:'histo',before:'rev'},
   {v:3,task:'labq',stage:'proc'},{v:3,section:'lab',before:'rev'},
@@ -2233,7 +2235,12 @@ $('detail').addEventListener('click',e=>{
   if(t.dataset.open){selected=t.dataset.open;view='case';confirmDel=false;render();window.scrollTo(0,0);return;}
   if(t.dataset.book){bookFollowUp(t.dataset.book);return;}
   if(t.dataset.ask){const cur=taskState(data.cases[selected],t.dataset.ask);const v=t.dataset.val;write(selected,{tasks:{[t.dataset.ask]:cur.answer===v?{done:false,answer:null,at:null}:{done:true,na:false,answer:v,at:new Date().toISOString()}}});return;}
-  if(t.dataset.na){const cur=taskState(data.cases[selected],t.dataset.na);write(selected,{tasks:{[t.dataset.na]:{na:!cur.na,done:false,at:null}}});return;}
+  if(t.dataset.na){const c=data.cases[selected], k=t.dataset.na, cur=taskState(c,k), na=!cur.na, patch={[k]:{na,done:false,at:null}};
+    // No extractions/procedures means no surgery report: N/A on one marks the other N/A too, and undoing it reverses that.
+    for(const d of NA_FOLLOWS[k]||[]){ if(!hasTask(c,d)) continue; const ds=taskState(c,d);
+      if(na&&!ds.done&&!ds.na) patch[d]={na:true,done:false,at:null,naAuto:true};
+      else if(!na&&ds.na&&ds.naAuto) patch[d]={na:false,done:false,at:null,naAuto:false}; }
+    write(selected,{tasks:patch});return;}
   if(t.dataset.addextra){addExtra(t.dataset.addextra);return;}
   if(t.dataset.rmextra){const c=data.cases[selected],k=t.dataset.stage;write(selected,{extra:{[k]:((c.extra||{})[k]||[]).filter(x=>x.id!==t.dataset.rmextra)}});return;}
   if(t.id==='postBtn'){write(selected,{postponed:{at:new Date().toISOString(),reason:'Not fit for anesthesia'}});return;}

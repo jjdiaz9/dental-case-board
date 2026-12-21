@@ -351,6 +351,8 @@ const K_DATA = "dcb-data-v1", K_SYNC = "dcb-sync-v1", K_TOKEN = "dcb-token-v1", 
 const DEFAULT_STAGES = [
   { key:'proc', name:'Exam & procedure', tasks:[
     {id:'exam',label:'Exam; plan, diagnostics & estimate discussed with client',due:0},
+    {id:'bwq',label:'Blood work sample collected?',due:0,ask:true,since:'2026-12-21'},
+    {id:'bwreview',label:'Blood work reviewed',due:0,if:'bwq',since:'2026-12-21'},
     {id:'anes',label:'Anesthesia protocol written & handed off',due:0},
     {id:'radreview',label:'Dental radiographs reviewed',due:0},
     {id:'blocks',label:'Dental nerve blocks (if needed)',due:0},
@@ -508,7 +510,7 @@ function shortProc(p){return (p||'').replace(/ \(\$.*\)/,'');}
 function taskState(c,id){return (c.tasks&&c.tasks[id])||{};}
 function isClosed(t){return !!(t.done||t.na);}
 // Questions and sections added after a checklist was saved get merged into it once (v = checklist version).
-const CHECKLIST_V=8;
+const CHECKLIST_V=9;
 // Marking the first task N/A makes these N/A too (they only exist because of it).
 const NA_FOLLOWS={ext:['surgreport']};
 const BUILTINS=[
@@ -529,6 +531,15 @@ function withBuiltins(st,fromV){
     const at=out.findIndex(x=>x.key===(b.before||b.after)); const h=clone(sec);
     if(at<0) out.push(h); else out.splice(b.before?at:at+1,0,h);
   }
+  // v9: "Blood work sample collected?" (Yes/No), with "Blood work reviewed" shown only after a yes. A blood work
+  // review line added by hand in the checklist editor is reused (it gets the question above it) instead of doubled.
+  if(fromV<9&&!out.some(x=>x.tasks.some(t=>t.id==='bwq'))){
+    let host=null, mine=null;
+    for(const x of out){ const t=x.tasks.find(t=>t.id!=='bwreview'&&!t.ask&&/blood\s*-?\s*work|bloodwork|\bcbc\b|chem/i.test(t.label||'')&&/review|check|read|look/i.test(t.label||'')); if(t){host=x;mine=t;break;} }
+    const q=clone(def('bwq'));
+    if(mine){ mine.if='bwq'; host.tasks.splice(host.tasks.indexOf(mine),0,q); }
+    else { const tgt=out.find(x=>x.key==='proc')||out[0]; if(tgt){const i=tgt.tasks.findIndex(t=>t.id==='exam'); tgt.tasks.splice(i<0?0:i+1,0,q,clone(def('bwreview')));} }
+  }
   // v8: the surgery report waits for "Extractions / procedures" (ticked or N/A).
   if(fromV<8) for(const x of out) for(const t of x.tasks) if(t.id==='surgreport'&&!t.requires&&out.some(y=>y.tasks.some(u=>u.id==='ext'))) t.requires='ext';
   // v4: the prescription tasks moved from their own section into Discharge, under the question.
@@ -543,9 +554,17 @@ function withBuiltins(st,fromV){
   }
   return out;
 }
+// A task shown only after a Yes. When the question is newer than the case (added later, so the case never asked it),
+// the task shows as it did before the question existed.
+function ifMet(c,t){
+  if(!t.if) return true;
+  const q=stages().flatMap(x=>x.tasks).find(x=>x.id===t.if);
+  if(q&&q.since&&c.date&&c.date<q.since&&!taskState(c,t.if).answer) return true;
+  return taskState(c,t.if).answer==='yes';
+}
 function tasksFor(c,s){
   const skip=PROC_SKIP[c.procedure];
-  const base=s.tasks.filter(t=>(!t.since||!c.date||c.date>=t.since)&&(!t.if||taskState(c,t.if).answer==='yes')&&!(skip&&skip.has(t.id))&&(!t.proc||t.proc===c.procedure));   // proc: a task only that procedure has
+  const base=s.tasks.filter(t=>(!t.since||!c.date||c.date>=t.since)&&ifMet(c,t)&&!(skip&&skip.has(t.id))&&(!t.proc||t.proc===c.procedure));   // proc: a task only that procedure has
   const extra=((c.extra||{})[s.key]||[]).map(t=>({...t,extra:true}));
   return base.concat(extra);
 }

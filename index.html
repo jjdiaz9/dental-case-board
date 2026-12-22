@@ -279,10 +279,15 @@ body{margin:0}
 .cstick{width:1%;padding-right:2px}
 .cstick input{width:20px;height:20px;accent-color:var(--ok,#2e7d4f);margin:0;vertical-align:middle}
 tr.csdone td:not(.cstick){opacity:.5;text-decoration:line-through;text-decoration-thickness:1px}
+.csday td.csvol{font-family:var(--mono);font-size:19px;font-weight:700;color:var(--ink);white-space:nowrap;font-variant-numeric:tabular-nums;background:var(--accent-soft)}
+.csday td.csvol.unclear{color:var(--warn)}
+.csday th.csvolh{color:var(--accent)}
+.csday td.csdet{font-size:12px;color:var(--ink-2)}
+.csday td.cspet{font-size:14px;font-weight:600}
 .vh{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
 .cspets li{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;padding:6px 0;border-bottom:1px solid var(--line);font-size:13.5px}
 .cspets .acts{display:flex;gap:10px;align-items:center}
-@media (max-width:620px){.csday table,.csday tbody,.csday tr,.csday td{display:block} .csday thead{display:none} .csday tr{border-bottom:1px solid var(--line);padding:4px 0} .csday td{border:0;padding:1px 0} .csday td[data-l]::before{content:attr(data-l)': ';color:var(--ink-2)} .csday td:empty{display:none}}
+@media (max-width:620px){.csday table,.csday tbody,.csday tr,.csday td{display:block} .csday thead{display:none} .csday tr{border-bottom:1px solid var(--line);padding:4px 0} .csday td{border:0;padding:1px 0} .csday td[data-l]::before{content:attr(data-l)': ';color:var(--ink-2)} .csday td:empty{display:none} .csday td.csvol{background:none;padding:2px 0} .csday td.csdet{display:inline-block;margin-right:12px} .csday td.csdet:empty{display:none} .csday td.cstick{display:inline-block;width:auto;margin:0 8px 0 0;vertical-align:middle} .csday td.cspet{display:inline-block;vertical-align:middle} .csday td.csvol::before{font-family:system-ui,-apple-system,sans-serif;font-size:12px;font-weight:400}}
 @page{size:letter portrait;margin:0}
 @media print{
   body.rxprinting>*:not(#rxprint){display:none!important}
@@ -1624,9 +1629,11 @@ function csLogHtml(){
   const pet=r=>`${esc(r.patient)}${r.client?` <span class="who">(${esc(r.client)})</span>`:''}`;
   const td=(l,v)=>`<td data-l="${l}">${esc(v||'')}</td>`;
   const tick=r=>{const lbl=`Checked: ${r.drug||'entry'}, ${r.patient}`; return `<td class="cstick"><input type="checkbox" id="csok-${esc(r._id)}-${esc(r._k)}" data-csok="${esc(r._id+'|'+r._k)}" ${r._ok?'checked':''} aria-label="${esc(lbl)}"></td>`;};
-  const tbl=(rows,cols)=>`<table><thead><tr><th><span class="vh">Checked</span>✓</th><th>Date</th><th>Patient</th>${cols.map(([,l])=>`<th>${l}</th>`).join('')}</tr></thead><tbody>${rows.map(r=>`<tr class="${r._ok?'csdone':''}">${tick(r)}${td('Date',short(r.date))}<td>${pet(r)}</td>${cols.map(([k,l])=>td(l,r[k])).join('')}</tr>`).join('')}</tbody></table>`;
-  const G=[['amount','Amount'],['concentration','Conc.'],['route','Route'],['time','Time'],['by','By'],['page','Page']];
-  const D=[['strength','Strength'],['quantity','Quantity'],['directions','Directions'],['page','Page']];
+  // The volume is what's matched to the log book: it comes right after the patient, large; the rest is small detail.
+  const vtd=(l,v)=>`<td data-l="${l}" class="csvol${/^unclear$/i.test(v||'')?' unclear':''}">${esc(v||'')}</td>`, dtd=(l,v)=>`<td data-l="${l}" class="csdet">${esc(v||'')}</td>`;
+  const tbl=(rows,cols)=>{const [v,...rest]=cols; return `<table><thead><tr><th><span class="vh">Checked</span>✓</th><th>Patient</th><th class="csvolh">${v[1]}</th><th>Date</th>${rest.map(([,l])=>`<th>${l}</th>`).join('')}</tr></thead><tbody>${rows.map(r=>`<tr class="${r._ok?'csdone':''}">${tick(r)}<td class="cspet">${pet(r)}</td>${vtd(v[1],r[v[0]])}${dtd('Date',short(r.date))}${rest.map(([k,l])=>dtd(l,r[k])).join('')}</tr>`).join('')}</tbody></table>`;};
+  const G=[['amount','Amount'],['route','Route'],['time','Time'],['by','By'],['concentration','Conc.'],['page','Page']];
+  const D=[['quantity','Quantity'],['strength','Strength'],['directions','Directions'],['page','Page']];
   const grp=(g,cols)=>`<h3>${esc(g.name)}${g.schedule?` <span class="sch">C-${esc(g.schedule)}</span>`:''}</h3>`+
     (g.given.length?(g.dispensed.length?`<div class="sub">Given</div>`:'')+tbl(g.given,cols||G):'')+
     (g.dispensed.length?`<div class="sub">Dispensed</div>`+tbl(g.dispensed,D):'');

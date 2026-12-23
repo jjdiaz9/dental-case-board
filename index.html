@@ -1353,6 +1353,7 @@ function ppText(c){
   const head=`Previous protocol: ${c.patient}, ${fmtDate(p.fromDate)} visit${p.weight?' (weight then '+p.weight+')':''}`;
   return [head,...ppGroups(p).map(([k,rows])=>k+': '+rows.map(ppLine).join('; ')),...(p.notes?['Note: '+p.notes]:[])].join('\n');
 }
+let ppRm={}, ppUndo={};   // ppRm[id]: asking to remove; ppUndo[id]: the protocol just removed, for Undo
 function prevRow(c){
   const p=c.prevProtocol, id=c.id, lines=[];
   if(p){
@@ -1367,6 +1368,10 @@ function prevRow(c){
   const folder=c.records&&c.records.folder, ready=REC_OK&&recRoot&&recPerm==='granted';
   const btns=[];
   if(p) btns.push(`<button type="button" class="btn small" data-pp="copy">Copy protocol</button>`);
+  // Pasted on the wrong pet: remove it here (asks first; Undo puts it back until you leave the case).
+  if(p&&ppRm[id]) lines.push(`<span class="acts"><span class="miss">Remove this previous protocol from ${esc(c.patient)}’s case?</span><button type="button" class="btn small" data-pp="rmno">Keep</button><button type="button" class="btn small danger" data-pp="rmyes">Remove</button></span>`);
+  else if(p) btns.push(`<button type="button" class="btn small" data-pp="rm">Remove protocol</button>`);
+  if(!p&&ppUndo[id]) lines.push(`<span class="acts"><span>Previous protocol removed.</span><button type="button" class="btn small" data-pp="undo">Undo</button></span>`);
   if(ppBusy[id]==='find') lines.push(`<span>Looking for earlier visits in the records folder…</span>`);
   else if(ppList[id]){
     const list=ppList[id];
@@ -2210,6 +2215,10 @@ $('detail').addEventListener('click',e=>{
   if(t.dataset.pp==='save'){savePrevProtocol(selected);return;}
   if(t.dataset.pp==='cancel'){delete ppPaste[selected]; delete ppErr[selected]; renderDetail(); return;}
   if(t.dataset.pp==='copy'){copyPrevProtocol(selected);return;}
+  if(t.dataset.pp==='rm'){ppRm[selected]=true; renderDetail(); return;}
+  if(t.dataset.pp==='rmno'){delete ppRm[selected]; renderDetail(); return;}
+  if(t.dataset.pp==='rmyes'){const c=data.cases[selected]; if(c&&c.prevProtocol){ppUndo[selected]=c.prevProtocol; delete c.prevProtocol;} delete ppRm[selected]; commit(); showBanner('Previous protocol removed from this case.','ok'); return;}
+  if(t.dataset.pp==='undo'){const c=data.cases[selected]; if(c&&ppUndo[selected]&&!c.prevProtocol){c.prevProtocol=ppUndo[selected]; showBanner('Previous protocol put back.','ok');} delete ppUndo[selected]; commit(); return;}
   if(t.dataset.cs==='bydrug'){view='csday'; render(); window.scrollTo(0,0); return;}
   if(t.dataset.cs==='pasteopen'){csPaste={text:''}; view='csday'; render(); window.scrollTo(0,0); const ta=$('cs-paste'); if(ta) ta.focus(); return;}
   if(t.dataset.cs==='pasteclose'){csPaste=null; render(); return;}
